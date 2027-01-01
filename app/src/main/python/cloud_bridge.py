@@ -130,9 +130,13 @@ class CloudBridgeProvisioner:
         fingerprint = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
         with self._lock:
             state = self._read_state()
-            relay_exists = self._relay_config_path.is_file()
-            if state.get("session_fingerprint") == fingerprint and relay_exists:
-                return
+            if state.get("status") == "provisioned" and state.get("session_fingerprint") == fingerprint:
+                try:
+                    relay_data = json.loads(self._relay_config_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError, TypeError):
+                    relay_data = {}
+                if isinstance(relay_data, dict) and relay_data.get("enabled") and relay_data.get("url"):
+                    return
             now = time.monotonic()
             if self._provisioning or now - self._last_attempt < 45.0:
                 return
