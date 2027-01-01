@@ -65,10 +65,9 @@ jobs:
           python -m py_compile \
             app/src/main/python/local_launcher.py \
             app/src/main/python/event_system.py \
-            app/src/main/python/gift_overlay.py
+            app/src/main/python/gift_overlay.py \
             app/src/main/python/cloud_bridge.py \
             app/src/main/python/relay_client.py
-
       - name: Check bundled dashboard JavaScript
         run: |
           python - <<'PY'
