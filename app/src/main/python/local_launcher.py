@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from functools import wraps
 from pathlib import Path
 
+import cloud_bridge
 import event_system
 import gift_overlay
 import socket
@@ -1217,6 +1218,14 @@ def start(runtime_dir: str, dependencies_dir: str, data_dir: str) -> str:
     event_system.EVENT_SYSTEM.bind(server, data_path)
     # Additive Gift Icon + public OBS overlay listener and local settings route.
     gift_overlay.GIFT_OVERLAY.bind(server, data_path)
+    # Provision this installation after an authenticated local API request.
+    # The existing account session is sent only over HTTPS and is never persisted.
+    cloud_bridge.CLOUD_BRIDGE.bind(
+        server,
+        data_path,
+        "https://voxellive-cloud-bridge.zyuwafiqillah.workers.dev",
+        MINECRAFT_PORT,
+    )
 
     start_fn = server.start_background
     signature = inspect.signature(start_fn)
