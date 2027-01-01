@@ -52,6 +52,8 @@ jobs:
           test -f app/src/main/python/local_launcher.py
           test -f app/src/main/python/event_system.py
           test -f app/src/main/python/gift_overlay.py
+          test -f app/src/main/python/cloud_bridge.py
+          test -f app/src/main/python/relay_client.py
           test ! -e app/src/main/python/pc_event_bridge.py
           test ! -e bridge/pc_bridge.py
 
@@ -64,6 +66,8 @@ jobs:
             app/src/main/python/local_launcher.py \
             app/src/main/python/event_system.py \
             app/src/main/python/gift_overlay.py
+            app/src/main/python/cloud_bridge.py \
+            app/src/main/python/relay_client.py
 
       - name: Check bundled dashboard JavaScript
         run: |
@@ -91,7 +95,7 @@ jobs:
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: VoxelLive-Android-4.0.1-APK
+          name: VoxelLive-Android-4.0.2-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
