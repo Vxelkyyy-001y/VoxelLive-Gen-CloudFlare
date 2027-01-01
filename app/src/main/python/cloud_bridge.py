@@ -197,6 +197,8 @@ class CloudBridgeProvisioner:
                 "status": "provisioned",
                 "device_id": device_id,
                 "session_fingerprint": fingerprint,
+                "minecraft_websocket_url": minecraft_url,
+                "minecraft_connect_command": str(payload.get("minecraft_connect_command", "")).strip(),
                 "new_installation": bool(payload.get("new_installation")),
                 "provisioned_at": int(time.time()),
             })
