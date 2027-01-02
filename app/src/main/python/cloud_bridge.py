@@ -118,8 +118,10 @@ class CloudBridgeProvisioner:
                 return
             validator = getattr(self.server, "validate_local_token", None)
             if not callable(validator):
+                self._write_state({"status": "local_session_validator_missing", "attempted_at": int(time.time())})
                 return
             if not self._is_valid_result(validator(token)):
+                self._write_state({"status": "local_session_rejected", "attempted_at": int(time.time())})
                 return
             self._schedule_provision(token)
         except Exception:
@@ -143,6 +145,11 @@ class CloudBridgeProvisioner:
             self._provisioning = True
             self._last_attempt = now
             self._disable_relay()
+            self._write_state({
+                "status": "provisioning",
+                "session_fingerprint": fingerprint,
+                "attempted_at": int(time.time()),
+            })
 
         thread = threading.Thread(
             target=self._provision,
@@ -358,6 +365,8 @@ def install_dashboard_widget(runtime_dir: str) -> None:
       if (data.status === "provisioned") { label = relay.connected ? "Perangkat terdaftar · Relay CONNECTED" : "Perangkat terdaftar · Relay " + (relay.status || "menghubungkan"); color = relay.connected ? "#86efac" : "#fde68a"; }
       else if (data.status === "provision_failed") { label = data.http_status ? "Auto-provision ditolak Worker (HTTP " + data.http_status + ")" : "Auto-provision gagal (" + (data.error_type || "error") + ")"; color = "#fca5a5"; }
       else if (data.status === "logged_out") { label = "Login akun VoxelLive untuk mendaftarkan perangkat."; }
+      else if (data.status === "local_session_rejected") { label = "Session login lokal tidak terdeteksi dengan benar."; color = "#fca5a5"; }
+      else if (data.status === "local_session_validator_missing") { label = "Backend akun tidak menyediakan validator session."; color = "#fca5a5"; }
       else if (data.status === "provisioning") { label = "Mendaftarkan perangkat ke Cloud Bridge…"; color = "#fde68a"; }
       stateNode.textContent = label;
       stateNode.style.color = color;
