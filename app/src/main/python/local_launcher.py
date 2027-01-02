@@ -1226,6 +1226,7 @@ def start(runtime_dir: str, dependencies_dir: str, data_dir: str) -> str:
         "https://voxellive-cloud-bridge.zyuwafiqillah.workers.dev",
         MINECRAFT_PORT,
     )
+    cloud_bridge.install_dashboard_widget(runtime_path)
 
     start_fn = server.start_background
     signature = inspect.signature(start_fn)
