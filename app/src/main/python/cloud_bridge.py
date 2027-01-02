@@ -224,6 +224,30 @@ class CloudBridgeProvisioner:
             with self._lock:
                 self._provisioning = False
 
+    def _handle_status(self, handler) -> None:
+        state = self._read_state()
+        relay = self.relay.snapshot()
+        payload = {
+            "ok": True,
+            "status": str(state.get("status", "waiting_for_login")),
+            "device_id": str(state.get("device_id", "")),
+            "http_status": state.get("http_status"),
+            "error_type": str(state.get("error_type", "")),
+            "minecraft_connect_command": str(state.get("minecraft_connect_command", "")),
+            "relay": {
+                "status": str(relay.get("status", "unknown")),
+                "connected": bool(relay.get("connected", False)),
+                "last_error": str(relay.get("last_error", "")),
+            },
+        }
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json; charset=utf-8")
+        handler.send_header("Content-Length", str(len(raw)))
+        handler.send_header("Cache-Control", "no-store")
+        handler.end_headers()
+        handler.wfile.write(raw)
+
     def _patch_http_server_factory(self) -> None:
         original_factory = getattr(self.server, "ThreadingHTTPServer", None)
         if not callable(original_factory) or getattr(original_factory, "_voxellive_cloud_bridge_factory", False):
@@ -246,6 +270,9 @@ class CloudBridgeProvisioner:
         manager = self
 
         def do_get(handler):
+            if urlsplit(handler.path).path == "/api/cloud-bridge/status":
+                manager._handle_status(handler)
+                return
             manager._observe_request(handler)
             return original_get(handler)
 
@@ -274,3 +301,86 @@ class CloudBridgeProvisioner:
 
 
 CLOUD_BRIDGE = CloudBridgeProvisioner()
+
+
+def install_dashboard_widget(runtime_dir: str) -> None:
+    """Inject a small, token-free status panel into the local dashboard."""
+    index_path = Path(runtime_dir) / "web" / "index.html"
+    marker = "voxellive-cloud-bridge-panel"
+    script = '''
+<style id="voxellive-cloud-bridge-panel-style">
+  #voxellive-cloud-bridge-panel{position:fixed;right:14px;bottom:14px;z-index:2147483000;width:min(340px,calc(100vw - 28px));box-sizing:border-box;color:#f8fafc;background:#111827;border:1px solid #475569;border-radius:14px;box-shadow:0 12px 36px #0007;padding:12px;font:13px/1.45 system-ui,sans-serif}
+  #voxellive-cloud-bridge-panel .vxl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700;font-size:14px}
+  #voxellive-cloud-bridge-panel button{border:0;border-radius:8px;padding:8px 10px;cursor:pointer;color:#fff;background:#4f46e5;font-weight:700}
+  #voxellive-cloud-bridge-panel .vxl-muted{color:#cbd5e1;margin-top:7px}
+  #voxellive-cloud-bridge-panel .vxl-command{display:block;max-height:72px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;padding:8px;border-radius:8px;background:#020617;color:#c4b5fd;user-select:text}
+  #voxellive-cloud-bridge-panel .vxl-copy{width:100%}
+  #voxellive-cloud-bridge-panel .vxl-hidden{display:none}
+</style>
+<section id="voxellive-cloud-bridge-panel">
+  <div class="vxl-head"><span>VoxelLive Cloud Bridge</span><button type="button" id="vxl-cloud-toggle">−</button></div>
+  <div id="vxl-cloud-body">
+    <div class="vxl-muted" id="vxl-cloud-state">Menunggu login VoxelLive…</div>
+    <div id="vxl-cloud-command-wrap" class="vxl-hidden"><div class="vxl-muted">Command Minecraft Cloud</div><code class="vxl-command" id="vxl-cloud-command"></code><button type="button" class="vxl-copy" id="vxl-cloud-copy">Salin Command</button></div>
+  </div>
+</section>
+<script id="voxellive-cloud-bridge-panel-script">
+(() => {
+  if (window.__voxelliveCloudBridgePanel) return;
+  window.__voxelliveCloudBridgePanel = true;
+  const panel = document.getElementById("voxellive-cloud-bridge-panel");
+  const body = document.getElementById("vxl-cloud-body");
+  const toggle = document.getElementById("vxl-cloud-toggle");
+  const stateNode = document.getElementById("vxl-cloud-state");
+  const commandWrap = document.getElementById("vxl-cloud-command-wrap");
+  const commandNode = document.getElementById("vxl-cloud-command");
+  const copyButton = document.getElementById("vxl-cloud-copy");
+  let command = "";
+  toggle.addEventListener("click", () => { body.classList.toggle("vxl-hidden"); toggle.textContent = body.classList.contains("vxl-hidden") ? "+" : "−"; });
+  copyButton.addEventListener("click", async () => {
+    if (!command) return;
+    try { await navigator.clipboard.writeText(command); copyButton.textContent = "Tersalin!"; }
+    catch (_) {
+      const field = document.createElement("textarea"); field.value = command; field.style.position = "fixed"; field.style.opacity = "0"; document.body.appendChild(field); field.select();
+      try { document.execCommand("copy"); copyButton.textContent = "Tersalin!"; } catch (_) { copyButton.textContent = "Gagal menyalin"; }
+      field.remove();
+    }
+    setTimeout(() => { copyButton.textContent = "Salin Command"; }, 1600);
+  });
+  async function refresh() {
+    try {
+      const response = await fetch("/api/cloud-bridge/status", {cache:"no-store"});
+      const data = await response.json();
+      if (!data || data.ok !== true) throw new Error("bad_status");
+      const relay = data.relay || {};
+      let label = "Menunggu login VoxelLive…";
+      let color = "#cbd5e1";
+      if (data.status === "provisioned") { label = relay.connected ? "Perangkat terdaftar · Relay CONNECTED" : "Perangkat terdaftar · Relay " + (relay.status || "menghubungkan"); color = relay.connected ? "#86efac" : "#fde68a"; }
+      else if (data.status === "provision_failed") { label = data.http_status ? "Auto-provision ditolak Worker (HTTP " + data.http_status + ")" : "Auto-provision gagal (" + (data.error_type || "error") + ")"; color = "#fca5a5"; }
+      else if (data.status === "logged_out") { label = "Login akun VoxelLive untuk mendaftarkan perangkat."; }
+      else if (data.status === "provisioning") { label = "Mendaftarkan perangkat ke Cloud Bridge…"; color = "#fde68a"; }
+      stateNode.textContent = label;
+      stateNode.style.color = color;
+      command = String(data.minecraft_connect_command || "");
+      commandNode.textContent = command;
+      commandWrap.classList.toggle("vxl-hidden", !command);
+    } catch (_) { stateNode.textContent = "Status Cloud Bridge belum tersedia."; stateNode.style.color = "#fca5a5"; }
+  }
+  refresh();
+  window.setInterval(refresh, 2500);
+})();
+</script>
+'''
+    try:
+        html = index_path.read_text(encoding="utf-8")
+        if marker in html:
+            return
+        lower = html.lower()
+        position = lower.rfind("</body>")
+        if position >= 0:
+            html = html[:position] + script + html[position:]
+        else:
+            html += script
+        index_path.write_text(html, encoding="utf-8")
+    except OSError as exc:
+        log.warning("Cloud Bridge dashboard panel could not be installed: %s.", type(exc).__name__)
